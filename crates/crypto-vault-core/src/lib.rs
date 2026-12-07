@@ -162,5 +162,220 @@ mod tests {
         );
         assert_eq!(mask_pii("Thabo", PiiKind::Generic), "T***o");
         assert_eq!(mask_pii("", PiiKind::Generic), "");
+        assert_eq!(mask_pii("   ", PiiKind::Email), "");
+
+        // Email edge cases
+        assert_eq!(mask_pii("not-an-email", PiiKind::Email), "n**********l");
+        assert_eq!(mask_pii("@example.com", PiiKind::Email), "@example.com");
+        assert_eq!(mask_pii("a@example.com", PiiKind::Email), "*@example.com");
+        assert_eq!(mask_pii("ab@example.com", PiiKind::Email), "a*@example.com");
+
+        // Short phone, card, national ID, and generic strings
+        assert_eq!(mask_pii("1234", PiiKind::Phone), "****");
+        assert_eq!(mask_pii("1234", PiiKind::CardNumber), "****");
+        assert_eq!(mask_pii("12", PiiKind::CardNumber), "****");
+        assert_eq!(mask_pii("12345", PiiKind::NationalId), "*****");
+        assert_eq!(mask_pii("ab", PiiKind::Generic), "**");
+    }
+
+    #[test]
+    fn key_material_and_key_ring_edge_cases() {
+        let generated = KeyMaterial::generate();
+        assert_eq!(generated.as_bytes().len(), KEY_LEN);
+        assert_eq!(format!("{generated:?}"), "KeyMaterial([REDACTED])");
+
+        let from_slice = KeyMaterial::from_slice(&[0x55; KEY_LEN]).unwrap();
+        assert_eq!(from_slice.as_bytes(), &[0x55; KEY_LEN]);
+        assert_eq!(
+            KeyMaterial::from_slice(&[0x55; 16]).unwrap_err(),
+            VaultError::InvalidKeyLength {
+                expected: KEY_LEN,
+                actual: 16
+            }
+        );
+
+        assert!(matches!(
+            KeyRing::new("", KeyMaterial::from_array([0x11; KEY_LEN])),
+            Err(VaultError::InvalidKeyId(_))
+        ));
+        assert!(matches!(
+            KeyRing::new("bad:id", KeyMaterial::from_array([0x11; KEY_LEN])),
+            Err(VaultError::InvalidKeyId(_))
+        ));
+        assert!(matches!(
+            KeyRing::new("bad id", KeyMaterial::from_array([0x11; KEY_LEN])),
+            Err(VaultError::InvalidKeyId(_))
+        ));
+
+        let mut ring = KeyRing::new("k1", KeyMaterial::from_array([0x11; KEY_LEN])).unwrap();
+        ring.add_key("k0", KeyMaterial::from_array([0x01; KEY_LEN])).unwrap();
+        assert_eq!(ring.key_ids(), vec!["k0", "k1"]);
+        assert_eq!(
+            ring.add_key("k1", KeyMaterial::from_array([0x22; KEY_LEN]))
+                .unwrap_err(),
+            VaultError::DuplicateKeyId("k1".to_string())
+        );
+        assert_eq!(
+            ring.rotate("k1", KeyMaterial::from_array([0x22; KEY_LEN]))
+                .unwrap_err(),
+            VaultError::DuplicateKeyId("k1".to_string())
+        );
+
+        // Non-UTF-8 bytes fail decrypt_string cleanly
+        let raw_env = ring.encrypt(&[0xff, 0xfe, 0xfd], b"aad").unwrap();
+        assert!(matches!(
+            ring.decrypt_string(&raw_env, b"aad"),
+            Err(VaultError::InvalidUtf8(_))
+        ));
+    }
+
+    #[test]
+    fn envelope_parsing_and_decrypt_validation_errors() {
+        let ring = KeyRing::new("k1", KeyMaterial::from_array([0x33; KEY_LEN])).unwrap();
+        let valid = ring.encrypt_string("secret", b"aad").unwrap();
+
+        // Compact token error branches
+        assert!(EncryptedEnvelope::from_compact_token("bad").is_err());
+        assert!(EncryptedEnvelope::from_compact_token("1:k1:aa:bb").is_err());
+        assert!(EncryptedEnvelope::from_compact_token("vx:k1:aa:bb").is_err());
+        assert!(EncryptedEnvelope::from_compact_token("v2:k1:aa:bb").is_err());
+        assert!(EncryptedEnvelope::from_compact_token("v1::aa:bb").is_err());
+        assert!(EncryptedEnvelope::from_compact_token("v1:k1::bb").is_err());
+        assert!(EncryptedEnvelope::from_compact_token("v1:k1:aa:").is_err());
+
+        // Decrypt validation branches
+        let mut bad_ver = valid.clone();
+        bad_ver.version = 2;
+        assert!(matches!(
+            ring.decrypt(&bad_ver, b"aad"),
+            Err(VaultError::InvalidEnvelope(_))
+        ));
+
+        let mut bad_alg = valid.clone();
+        bad_alg.algorithm = "AES-GCM".to_string();
+        assert!(matches!(
+            ring.decrypt(&bad_alg, b"aad"),
+            Err(VaultError::InvalidEnvelope(_))
+        ));
+
+        let mut bad_key = valid.clone();
+        bad_key.key_id = "missing-key".to_string();
+        assert_eq!(
+            ring.decrypt(&bad_key, b"aad").unwrap_err(),
+            VaultError::KeyNotFound("missing-key".to_string())
+        );
+
+        let mut bad_nonce_b64 = valid.clone();
+        bad_nonce_b64.nonce_b64 = "!!!not-base64!!!".to_string();
+        assert!(matches!(
+            ring.decrypt(&bad_nonce_b64, b"aad"),
+            Err(VaultError::InvalidEnvelope(_))
+        ));
+
+        let mut short_nonce = valid.clone();
+        short_nonce.nonce_b64 = "AAAA".to_string();
+        assert!(matches!(
+            ring.decrypt(&short_nonce, b"aad"),
+            Err(VaultError::InvalidEnvelope(_))
+        ));
+
+        let mut bad_ct_b64 = valid;
+        bad_ct_b64.ciphertext_b64 = "!!!not-base64!!!".to_string();
+        assert!(matches!(
+            ring.decrypt(&bad_ct_b64, b"aad"),
+            Err(VaultError::InvalidEnvelope(_))
+        ));
+    }
+
+    #[test]
+    fn kdf_blind_index_and_receipt_edge_cases() {
+        // KDF defaults and errors
+        let derived = derive_key_from_passphrase("my-passphrase", b"12345678").unwrap();
+        assert_eq!(derived.as_bytes().len(), KEY_LEN);
+        assert!(matches!(
+            derive_key_from_passphrase("", b"12345678"),
+            Err(VaultError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            derive_key_from_passphrase_with_params(
+                "pass",
+                b"12345678",
+                KdfParams {
+                    memory_kib: 0,
+                    iterations: 0,
+                    parallelism: 0,
+                }
+            ),
+            Err(VaultError::KeyDerivationFailed(_))
+        ));
+
+        // Blind index error paths
+        assert!(matches!(
+            hmac_sha256_blind_index("user@example.com", b""),
+            Err(VaultError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            hmac_sha256_blind_index("   \t\n  ", b"pepper"),
+            Err(VaultError::InvalidInput(_))
+        ));
+
+        // Receipt edge cases and all ConsentAction variants
+        assert!(verify_receipt_chain(&[], None).unwrap());
+
+        let base_input = |id: &str, action: ConsentAction, prev: Option<String>| ConsentReceiptInput {
+            receipt_id: id.to_string(),
+            tenant_id: "tenant-za".to_string(),
+            subject_blind_index: "abc123".to_string(),
+            purpose: "budget_vault".to_string(),
+            legal_basis: "POPIA Sec 11(1)(a)".to_string(),
+            action,
+            timestamp_utc: "2026-12-07T23:55:00Z".to_string(),
+            previous_hash: prev,
+            metadata_canonical: None,
+        };
+
+        // Empty required field and empty signing key errors
+        let mut empty_field = base_input("", ConsentAction::Grant, None);
+        assert!(generate_consent_receipt(empty_field.clone(), None).is_err());
+        empty_field.receipt_id = "r-1".to_string();
+        assert!(generate_consent_receipt(empty_field, Some(b"")).is_err());
+
+        // Unsigned receipt + all remaining action variants
+        let u1 = generate_consent_receipt(base_input("r-upd", ConsentAction::Update, None), None)
+            .unwrap();
+        let u2 = generate_consent_receipt(
+            base_input("r-acc", ConsentAction::AccessRequest, Some(u1.sha256_hash.clone())),
+            None,
+        )
+        .unwrap();
+        let u3 = generate_consent_receipt(
+            base_input("r-era", ConsentAction::ErasureRequest, Some(u2.sha256_hash.clone())),
+            None,
+        )
+        .unwrap();
+
+        assert!(verify_consent_receipt(&u1, None).unwrap());
+        assert!(!verify_consent_receipt(&u1, Some(b"key")).unwrap());
+        assert!(verify_receipt_chain(&[u1.clone(), u2.clone(), u3.clone()], None).unwrap());
+
+        // Broken chain link
+        assert!(!verify_receipt_chain(&[u1.clone(), u3], None).unwrap());
+
+        // Schema version mismatch and empty verify key
+        let mut bad_schema = u1.clone();
+        bad_schema.schema_version = 99;
+        assert!(!verify_consent_receipt(&bad_schema, None).unwrap());
+
+        let signed = generate_consent_receipt(
+            base_input("r-sig", ConsentAction::Grant, None),
+            Some(b"secret"),
+        )
+        .unwrap();
+        assert!(verify_consent_receipt(&signed, Some(b"")).is_err());
+
+        // Different length hash fails constant_time_eq
+        let mut short_hash = signed;
+        short_hash.sha256_hash = "deadbeef".to_string();
+        assert!(!verify_consent_receipt(&short_hash, Some(b"secret")).unwrap());
     }
 }
