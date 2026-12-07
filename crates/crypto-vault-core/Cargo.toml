@@ -1,0 +1,20 @@
+[package]
+name = "crypto-vault-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Pure-Rust POPIA/GDPR authenticated envelope encryption, Argon2id KDF, HMAC-SHA256 blind indexing, tamper-evident consent receipts, and PII masking."
+
+[dependencies]
+argon2.workspace = true
+base64.workspace = true
+chacha20poly1305.workspace = true
+hex.workspace = true
+hmac.workspace = true
+rand_core.workspace = true
+serde.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true

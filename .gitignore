@@ -1,0 +1,28 @@
+# Rust
+/target/
+**/*.rs.bk
+Cargo.lock
+
+# Python
+bindings/python/.venv/
+bindings/python/**/__pycache__/
+bindings/python/.pytest_cache/
+bindings/python/*.egg-info/
+bindings/python/dist/
+
+# TypeScript / Bun
+bindings/ts/node_modules/
+bindings/ts/dist/
+
+# Dart / Flutter
+bindings/flutter/.dart_tool/
+bindings/flutter/build/
+bindings/flutter/pubspec.lock
+
+# Kotlin / Gradle
+bindings/kotlin/.gradle/
+bindings/kotlin/build/
+
+# OS / Editor
+.DS_Store
+*.swp
