@@ -392,7 +392,7 @@ mod tests {
     fn ffi_roundtrip_all_operations() {
         let ver = call_and_parse(cv_version());
         assert_eq!(ver["ok"], true);
-        assert_eq!(ver["data"]["version"], "0.1.0");
+        assert_eq!(ver["data"]["version"], "1.0.0");
 
         let key_b64 = STANDARD.encode([0x42u8; 32]);
         let enc_req = CString::new(
