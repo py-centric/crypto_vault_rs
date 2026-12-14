@@ -26,3 +26,5 @@ bindings/kotlin/build/
 # OS / Editor
 .DS_Store
 *.swp
+.ruff_cache/
+.coverage

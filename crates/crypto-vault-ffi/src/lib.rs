@@ -148,10 +148,7 @@ fn parse_c_str(ptr: *const c_char) -> Result<String, String> {
         .map_err(|e| format!("invalid UTF-8 in request: {e}"))
 }
 
-fn build_key_ring(
-    active_key_id: &str,
-    keys: &BTreeMap<String, String>,
-) -> Result<KeyRing, String> {
+fn build_key_ring(active_key_id: &str, keys: &BTreeMap<String, String>) -> Result<KeyRing, String> {
     let active_b64 = keys
         .get(active_key_id)
         .ok_or_else(|| format!("active_key_id '{active_key_id}' missing from keys map"))?;
@@ -303,8 +300,8 @@ pub extern "C" fn cv_generate_receipt_json(request_json: *const c_char) -> *mut 
         let req: GenerateReceiptRequest =
             serde_json::from_str(&raw_json).map_err(|e| format!("invalid JSON: {e}"))?;
         let mut signing_key = decode_optional_b64(req.signing_key_b64.as_deref())?;
-        let receipt = generate_consent_receipt(req.input, signing_key.as_deref())
-            .map_err(map_vault_err);
+        let receipt =
+            generate_consent_receipt(req.input, signing_key.as_deref()).map_err(map_vault_err);
         if let Some(ref mut k) = signing_key {
             k.zeroize();
         }
@@ -325,8 +322,8 @@ pub extern "C" fn cv_verify_receipt_json(request_json: *const c_char) -> *mut c_
         let req: VerifyReceiptRequest =
             serde_json::from_str(&raw_json).map_err(|e| format!("invalid JSON: {e}"))?;
         let mut signing_key = decode_optional_b64(req.signing_key_b64.as_deref())?;
-        let valid = verify_consent_receipt(&req.receipt, signing_key.as_deref())
-            .map_err(map_vault_err);
+        let valid =
+            verify_consent_receipt(&req.receipt, signing_key.as_deref()).map_err(map_vault_err);
         if let Some(ref mut k) = signing_key {
             k.zeroize();
         }

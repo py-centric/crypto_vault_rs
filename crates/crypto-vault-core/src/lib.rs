@@ -70,12 +70,24 @@ mod tests {
             iterations: 1,
             parallelism: 1,
         };
-        let k1 = derive_key_from_passphrase_with_params("correct-horse-battery", b"salt-12345678", params)
-            .unwrap();
-        let k2 = derive_key_from_passphrase_with_params("correct-horse-battery", b"salt-12345678", params)
-            .unwrap();
-        let k3 = derive_key_from_passphrase_with_params("correct-horse-battery", b"salt-87654321", params)
-            .unwrap();
+        let k1 = derive_key_from_passphrase_with_params(
+            "correct-horse-battery",
+            b"salt-12345678",
+            params,
+        )
+        .unwrap();
+        let k2 = derive_key_from_passphrase_with_params(
+            "correct-horse-battery",
+            b"salt-12345678",
+            params,
+        )
+        .unwrap();
+        let k3 = derive_key_from_passphrase_with_params(
+            "correct-horse-battery",
+            b"salt-87654321",
+            params,
+        )
+        .unwrap();
 
         assert_eq!(k1.as_bytes(), k2.as_bytes());
         assert_ne!(k1.as_bytes(), k3.as_bytes());
@@ -153,9 +165,15 @@ mod tests {
 
     #[test]
     fn pii_masking_covers_all_kinds() {
-        assert_eq!(mask_pii("alice@example.com", PiiKind::Email), "a***e@example.com");
+        assert_eq!(
+            mask_pii("alice@example.com", PiiKind::Email),
+            "a***e@example.com"
+        );
         assert_eq!(mask_pii("+27821234567", PiiKind::Phone), "********4567");
-        assert_eq!(mask_pii("9001015009087", PiiKind::NationalId), "90********087");
+        assert_eq!(
+            mask_pii("9001015009087", PiiKind::NationalId),
+            "90********087"
+        );
         assert_eq!(
             mask_pii("4111 1111 1111 4242", PiiKind::CardNumber),
             "****-****-****-4242"
@@ -208,7 +226,8 @@ mod tests {
         ));
 
         let mut ring = KeyRing::new("k1", KeyMaterial::from_array([0x11; KEY_LEN])).unwrap();
-        ring.add_key("k0", KeyMaterial::from_array([0x01; KEY_LEN])).unwrap();
+        ring.add_key("k0", KeyMaterial::from_array([0x01; KEY_LEN]))
+            .unwrap();
         assert_eq!(ring.key_ids(), vec!["k0", "k1"]);
         assert_eq!(
             ring.add_key("k1", KeyMaterial::from_array([0x22; KEY_LEN]))
@@ -322,17 +341,18 @@ mod tests {
         // Receipt edge cases and all ConsentAction variants
         assert!(verify_receipt_chain(&[], None).unwrap());
 
-        let base_input = |id: &str, action: ConsentAction, prev: Option<String>| ConsentReceiptInput {
-            receipt_id: id.to_string(),
-            tenant_id: "tenant-za".to_string(),
-            subject_blind_index: "abc123".to_string(),
-            purpose: "budget_vault".to_string(),
-            legal_basis: "POPIA Sec 11(1)(a)".to_string(),
-            action,
-            timestamp_utc: "2026-12-07T23:55:00Z".to_string(),
-            previous_hash: prev,
-            metadata_canonical: None,
-        };
+        let base_input =
+            |id: &str, action: ConsentAction, prev: Option<String>| ConsentReceiptInput {
+                receipt_id: id.to_string(),
+                tenant_id: "tenant-za".to_string(),
+                subject_blind_index: "abc123".to_string(),
+                purpose: "budget_vault".to_string(),
+                legal_basis: "POPIA Sec 11(1)(a)".to_string(),
+                action,
+                timestamp_utc: "2026-12-07T23:55:00Z".to_string(),
+                previous_hash: prev,
+                metadata_canonical: None,
+            };
 
         // Empty required field and empty signing key errors
         let mut empty_field = base_input("", ConsentAction::Grant, None);
@@ -344,12 +364,20 @@ mod tests {
         let u1 = generate_consent_receipt(base_input("r-upd", ConsentAction::Update, None), None)
             .unwrap();
         let u2 = generate_consent_receipt(
-            base_input("r-acc", ConsentAction::AccessRequest, Some(u1.sha256_hash.clone())),
+            base_input(
+                "r-acc",
+                ConsentAction::AccessRequest,
+                Some(u1.sha256_hash.clone()),
+            ),
             None,
         )
         .unwrap();
         let u3 = generate_consent_receipt(
-            base_input("r-era", ConsentAction::ErasureRequest, Some(u2.sha256_hash.clone())),
+            base_input(
+                "r-era",
+                ConsentAction::ErasureRequest,
+                Some(u2.sha256_hash.clone()),
+            ),
             None,
         )
         .unwrap();

@@ -94,7 +94,9 @@ impl EncryptedEnvelope {
         }
 
         let version_str = parts[0].strip_prefix('v').ok_or_else(|| {
-            VaultError::InvalidEnvelope("compact token must start with version prefix 'v'".to_string())
+            VaultError::InvalidEnvelope(
+                "compact token must start with version prefix 'v'".to_string(),
+            )
         })?;
         let version: u8 = version_str.parse().map_err(|_| {
             VaultError::InvalidEnvelope(format!("invalid version segment: {}", parts[0]))
@@ -188,11 +190,7 @@ impl KeyRing {
     }
 
     /// Encrypt arbitrary plaintext bytes with Additional Authenticated Data (AAD) tenant binding.
-    pub fn encrypt(
-        &self,
-        plaintext: &[u8],
-        aad: &[u8],
-    ) -> Result<EncryptedEnvelope, VaultError> {
+    pub fn encrypt(&self, plaintext: &[u8], aad: &[u8]) -> Result<EncryptedEnvelope, VaultError> {
         let key = self
             .keys
             .get(&self.active_key_id)
@@ -204,7 +202,13 @@ impl KeyRing {
         let nonce = XNonce::from_slice(&nonce_bytes);
 
         let ciphertext = cipher
-            .encrypt(nonce, Payload { msg: plaintext, aad })
+            .encrypt(
+                nonce,
+                Payload {
+                    msg: plaintext,
+                    aad,
+                },
+            )
             .map_err(|_| VaultError::EncryptionFailed)?;
 
         Ok(EncryptedEnvelope {
@@ -217,11 +221,7 @@ impl KeyRing {
     }
 
     /// Decrypt an `EncryptedEnvelope` verifying its Poly1305 tag and AAD tenant binding.
-    pub fn decrypt(
-        &self,
-        envelope: &EncryptedEnvelope,
-        aad: &[u8],
-    ) -> Result<Vec<u8>, VaultError> {
+    pub fn decrypt(&self, envelope: &EncryptedEnvelope, aad: &[u8]) -> Result<Vec<u8>, VaultError> {
         if envelope.version != ENVELOPE_VERSION {
             return Err(VaultError::InvalidEnvelope(format!(
                 "unsupported envelope version: {}",
@@ -258,7 +258,13 @@ impl KeyRing {
         let nonce = XNonce::from_slice(&nonce_raw);
 
         cipher
-            .decrypt(nonce, Payload { msg: &ciphertext, aad })
+            .decrypt(
+                nonce,
+                Payload {
+                    msg: &ciphertext,
+                    aad,
+                },
+            )
             .map_err(|_| VaultError::DecryptionFailed)
     }
 
@@ -278,8 +284,8 @@ impl KeyRing {
         aad: &[u8],
     ) -> Result<String, VaultError> {
         let mut raw = self.decrypt(envelope, aad)?;
-        let result = String::from_utf8(raw.clone())
-            .map_err(|e| VaultError::InvalidUtf8(e.to_string()));
+        let result =
+            String::from_utf8(raw.clone()).map_err(|e| VaultError::InvalidUtf8(e.to_string()));
         raw.zeroize();
         result
     }
@@ -299,7 +305,9 @@ impl KeyRing {
 
 fn validate_key_id(key_id: &str) -> Result<(), VaultError> {
     if key_id.is_empty() {
-        return Err(VaultError::InvalidKeyId("key_id must not be empty".to_string()));
+        return Err(VaultError::InvalidKeyId(
+            "key_id must not be empty".to_string(),
+        ));
     }
     if key_id.contains(':') || key_id.chars().any(char::is_whitespace) {
         return Err(VaultError::InvalidKeyId(
